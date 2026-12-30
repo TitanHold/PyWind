@@ -63,6 +63,7 @@ pywind = "pywind.flask:pywind_cli"
 
 [project.urls]
 Homepage = "https://github.com/TitanHold/PyWind"
+Documentation = "https://github.com/TitanHold/PyWind/wiki"
 Repository = "https://github.com/TitanHold/PyWind"
 Issues = "https://github.com/TitanHold/PyWind/issues"
 Changelog = "https://github.com/TitanHold/PyWind/blob/main/CHANGELOG.md"
