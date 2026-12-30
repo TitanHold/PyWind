@@ -9,15 +9,22 @@ and this project intends to adhere to [Semantic Versioning](https://semver.org/s
 
 ## [Unreleased]
 
-Remaining release publication steps after `0.1.0` verification:
+Remaining release publication step after `0.1.0` verification:
 
-- Initial PyPI release of `pywind-css` and post-push live GitHub Actions / CodeQL verification on `main`.
+- Initial PyPI release of `pywind-css` (Git push to `TitanHold/PyWind` `main` and live GitHub Actions **CI** + **CodeQL** verification are complete).
 
 ---
 
 ## [0.1.0] - 2026-12-29
 
-Pre-release **Alpha** (`Development Status :: 3 - Alpha`) implementing Milestones M1–M8a.
+Pre-release **Alpha** (`Development Status :: 3 - Alpha`) implementing Milestones M1–M8d.
+
+### Fixed
+- **M8c/M8d CI compatibility & watcher shutdown (`1b9e2be`):**
+  - Fixed `.[dev,all]` extra syntax in `.github/workflows/ci.yml` while preserving the `--no-deps` zero-dependency smoke test.
+  - Added a PEP 701 Python 3.12+ guard in `tests/unit/test_scanner.py`.
+  - Added `_resolve_path_strict_loops` across `pywind.config`, `pywind.compiler`, and `pywind.django.compiler` for consistent CPython 3.13 `ELOOP` handling.
+  - Fixed a reproducible `SIGINT`/`SIGTERM` deadlock in `pywind.watcher` using a lock-free `_SignalStopFlag`.
 
 ### Added
 - **Packaging, entry points & metadata (`pyproject.toml`, `src/pywind/py.typed`):** Hatchling `src/` layout for `pywind-css` (import package `pywind`), universal `py3-none-any` wheel, `requires-python = ">=3.11"`, zero runtime dependencies (`dependencies = []`), optional extras (`watch`, `asgi`, `django>=4.2`, `flask`, `fasthtml`, `dev`, `all`), `console_scripts` (`pywind = pywind.cli:main`), `flask.commands` (`pywind = pywind.flask:pywind_cli`), and `benchmarks/` included in sdist.

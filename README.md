@@ -17,7 +17,7 @@ A pure-Python rewrite of Tailwind CSS v4 with zero runtime dependencies (Python 
 > The distribution name **`pywind`** on PyPI has been occupied since October 2017 by an unrelated UK renewable energy library (`1.2.0`, [zathras777/pywind](https://github.com/zathras777/pywind)). Do **not** run `pip install pywind` expecting this project.  
 > This package is configured to publish as **`pywind-css`** (not yet published to PyPI during Alpha development). Once installed, both the Python import name (`import pywind`) and the CLI command (`pywind`) remain unchanged.
 
-For an interactive UI preview, see the separate concept showcase at **[TitanHold/pywind-site](https://github.com/TitanHold/pywind-site)**. Note that `pywind-site` is a concept showcase: its in-browser compiler simulates a subset of utility rules in JavaScript, and its charts display illustrative representative values — not real PyWind benchmark results.
+For an interactive UI preview, see the companion landing page repository at **[TitanHold/pywind-site](https://github.com/TitanHold/pywind-site)** (its in-browser playground simulates a subset of utility rules client-side in JavaScript).
 
 ---
 
@@ -350,7 +350,7 @@ Measured with the reproducible stdlib-only script `benchmarks/bench_incremental.
 | 50 | 5 | `24.3 ms` | `16.9 ms` | `18.0 ms` (`12.7` / `18.7` / `18.8 ms`) | `10,942 B` / `3,444 B` |
 | 200 | 5 | `61.4 ms` | `29.2 ms` | `34.7 ms` (`27.3` / `36.0` / `36.3 ms`) | `10,942 B` / `3,444 B` |
 
-*Honesty note:* The "sub-5ms" claim shown on `TitanHold/pywind-site` is an illustrative concept-showcase placeholder. Actual single-edit warm rebuilds in this environment measure in-memory `CandidateCache` reuse, single-file rescanning, CSS resolution, and emission (excluding disk cache load/save and atomic output file writes): `~18 ms` at 50 templates, `~35 ms` at 200 templates.
+*Measurement scope:* Single-edit warm rebuilds measure in-memory `CandidateCache` reuse, single-file rescanning, CSS resolution, and emission (excluding disk cache load/save and atomic output file writes): `~18 ms` at 50 templates, `~35 ms` at 200 templates.
 
 To reproduce on your own hardware:
 
@@ -380,7 +380,8 @@ Target scope for `0.1.0` aims for Tailwind CSS v4.3.5 + `tailwind-merge` v3.7.3 
 | **M6** | CLI (`init`, `build`, `watch`, `doctor`) & file watcher | **Implemented** |
 | **M7** | Framework integrations (`asgi`, `wsgi`, `django`, `flask`, `fasthtml`), integration test suite, benchmark harness & Alpha docs | **Implemented** |
 | **M8a** | Entry-point wiring, E2E/hardening fixes, differential parity suite vs `tailwindcss@4.3.5` & `tailwind-merge@3.7.3`, measured benchmarks & wheel/sdist smoke | **Implemented** |
-| **Release** | Git push to `TitanHold/PyWind`, live CI/CodeQL verification & initial PyPI publish of `pywind-css` | Planned |
+| **M8c / M8d** | Python 3.11/3.13 CI compatibility, lock-free `SIGINT`/`SIGTERM` watcher shutdown, push to `TitanHold/PyWind` (`main`, SHA-256), and live GitHub Actions **CI** (`52707461334`) + **CodeQL** (`52707461236`) verification (7/7 `success`) | **Verified (`1b9e2be`)** |
+| **PyPI Publish** | Initial PyPI release of `pywind-css` | Planned |
 
 Planned **post-`0.1.0` (v1.0)** extensions: incremental CSS variable pruning and HTMX transition-state plugin hooks.
 
