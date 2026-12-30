@@ -798,3 +798,43 @@ def test_django_overlap_and_atomic_write_errors(tmp_path: Path) -> None:
     proc = _run_py(code, cwd=root, env={"DJANGO_SETTINGS_MODULE": "proj.settings"})
     assert proc.returncode == 0, proc.stderr
     assert "OVERLAP_ATOMIC_OK" in proc.stdout
+
+
+def test_django_ensure_non_overlapping_targets_symlink_loop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import errno
+
+    from pywind.django.compiler import _ensure_non_overlapping_targets
+    from pywind.errors import ConfigError, IntegrationError
+
+    loop_a = tmp_path / "loop_a"
+    loop_b = tmp_path / "loop_b"
+    loop_a.symlink_to(loop_b)
+    loop_b.symlink_to(loop_a)
+
+    with pytest.raises(ConfigError, match="Failed to resolve output path"):
+        _ensure_non_overlapping_targets(loop_a, loop_a / "app.css.map")
+    with pytest.raises(ConfigError, match="Failed to resolve output path"):
+        _ensure_non_overlapping_targets(loop_a / "app.css.map", loop_a)
+
+    # Non-loop parent/child overlap still raises IntegrationError.
+    real_out = tmp_path / "static"
+    with pytest.raises(IntegrationError, match="parent/child"):
+        _ensure_non_overlapping_targets(real_out, real_out / "app.css.map")
+
+    # Simulate CPython 3.13 where resolve(strict=False) returns unresolved loop paths.
+    fake_loop = tmp_path / "fake_loop"
+    fake_child = fake_loop / "app.css.map"
+    orig_resolve = Path.resolve
+
+    def _fake_resolve(self: Path, strict: bool = False) -> Path:
+        if self in (fake_loop, fake_child):
+            if strict:
+                raise OSError(errno.ELOOP, "Too many levels of symbolic links", str(self))
+            return self
+        return orig_resolve(self, strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", _fake_resolve)
+    with pytest.raises(ConfigError, match="Failed to resolve output path"):
+        _ensure_non_overlapping_targets(fake_loop, fake_child)

@@ -1267,3 +1267,90 @@ def test_detect_framework_precedence_and_tie_breaks(
         ),
     )
     assert detect_framework(tie) == "fasthtml"
+
+
+def test_resolve_path_strict_loops_edge_cases(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import errno
+
+    from pywind.config import _resolve_path_strict_loops
+
+    base = tmp_path / "sym_helper"
+    base.mkdir()
+    real_file = base / "real.txt"
+    real_file.write_text("ok", encoding="utf-8")
+
+    # Fast path for existing file and fallbacks for missing, dangling, ENOTDIR, ENAMETOOLONG.
+    assert _resolve_path_strict_loops(real_file) == real_file.resolve()
+    missing = base / "missing" / "file.css"
+    assert _resolve_path_strict_loops(missing) == missing.resolve(strict=False)
+
+    dangling = base / "dangling.css"
+    dangling.symlink_to(base / "missing.css")
+    assert _resolve_path_strict_loops(dangling) == (base / "missing.css").resolve(strict=False)
+
+    not_a_dir = real_file / "child.css"
+    assert _resolve_path_strict_loops(not_a_dir) == not_a_dir.resolve(strict=False)
+
+    too_long = base / ("a" * 300)
+    assert _resolve_path_strict_loops(too_long) == too_long.resolve(strict=False)
+
+    if os.name != "nt" and os.geteuid() != 0:
+        no_perm = base / "noperm"
+        no_perm.mkdir()
+        os.chmod(no_perm, 0o000)
+        try:
+            unreadable = no_perm / "inside.txt"
+            assert _resolve_path_strict_loops(unreadable) == unreadable.resolve(strict=False)
+        finally:
+            os.chmod(no_perm, 0o700)
+
+    # Real symlink loops across direct, nested missing, dangling, '..', and missing/../loop.
+    loop_a = base / "loop_a"
+    loop_b = base / "loop_b"
+    loop_a.symlink_to(loop_b)
+    loop_b.symlink_to(loop_a)
+    self_loop = base / "self_loop"
+    self_loop.symlink_to(self_loop)
+    dangling_loop = base / "dangling_loop"
+    dangling_loop.symlink_to(loop_a)
+    for bad in (
+        loop_a,
+        self_loop,
+        loop_a / "sub" / "missing.css",
+        dangling_loop,
+        base / "missing_dir" / ".." / "loop_a",
+    ):
+        with pytest.raises((OSError, RuntimeError)) as exc_info:
+            _resolve_path_strict_loops(bad)
+        if isinstance(exc_info.value, OSError):
+            assert exc_info.value.errno == errno.ELOOP
+
+    # Explicitly exercise Python 3.13 ELOOP branches on both strict=True and trailing os.stat.
+    orig_resolve = Path.resolve
+    orig_stat = os.stat
+    fake_loop = base / "fake_eloop"
+    fake_dotdot = base / "fake_dotdot"
+
+    def _fake_resolve(self: Path, strict: bool = False) -> Path:
+        if self == fake_loop and strict:
+            raise OSError(errno.ELOOP, "Too many levels of symbolic links")
+        if self == fake_dotdot:
+            if strict:
+                raise FileNotFoundError(errno.ENOENT, "No such file or directory")
+            return fake_dotdot
+        return orig_resolve(self, strict=strict)
+
+    def _fake_stat(target: object, *args: object, **kwargs: object) -> os.stat_result:
+        if target == fake_dotdot:
+            raise OSError(errno.ELOOP, "Too many levels of symbolic links")
+        return orig_stat(target, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "resolve", _fake_resolve)
+    monkeypatch.setattr(os, "stat", _fake_stat)
+    for fake in (fake_loop, fake_dotdot):
+        with pytest.raises(OSError, match="Too many levels of symbolic links") as eloop_exc:
+            _resolve_path_strict_loops(fake)
+        assert eloop_exc.value.errno == errno.ELOOP

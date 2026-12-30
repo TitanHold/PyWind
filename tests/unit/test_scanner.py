@@ -1054,7 +1054,7 @@ def test_jinja_js_markdown_and_python_extra_branches(tmp_path: Path) -> None:
     ):
         assert expected in mres.candidates, f"missing {expected}"
 
-    # Python extra branches: "".join, BoolOp Or/And, Set, AnnAssign, AugAssign, multiline snippet.
+    # Python extra branches: "".join, BoolOp Or/And, Set, AnnAssign, AugAssign (PEP 701 below).
     py_src = """
 cls: str = "p-1"
 cls += " p-2"
@@ -1064,7 +1064,6 @@ c = Div(cls="gap-1" or "gap-2")
 d = Div(cls=flag and "gap-3")
 e = Div(cls={"m-1", "m-2"})
 f = Div(cls=pywind.merge.tw("pt-1", "pt-2"))
-g = Div(cls=f"bg-{\n    color\n}-500")
 h = {"ok": "bg-teal-700/80", "frac": "w-1/2", "arb": "bg-[#0b6680]", "var": "bg-(--brand)"}
 i = {
     "bad_ext": "bg-red-500.css", "bad_url": "https://x.com",
@@ -1092,7 +1091,11 @@ j = dict(cls="inline-block", ok="bg-emerald-700")
         "bg-emerald-700",
     ):
         assert expected in pres.candidates, f"missing {expected}"
-    assert len(pres.dynamic_findings) == 2
+    assert len(pres.dynamic_findings) == 1
+    if sys.version_info >= (3, 12):
+        pep701_src = 'g = Div(cls=f"bg-{\n    color\n}-500")\n'
+        pep701_res = extract_candidates_from_text(pep701_src, kind="py")
+        assert len(pep701_res.dynamic_findings) == 1
 
     # Glob literal pruning, empty exclude, multi-level relative pattern, and invalid UTF-8 .py.
     root = tmp_path / "prune"

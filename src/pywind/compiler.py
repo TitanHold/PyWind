@@ -20,6 +20,7 @@ from pywind.config import (
     PyWindConfig,
     SourceMapMode,
     _build_glob_match_maps,
+    _resolve_path_strict_loops,
     _segment_dot_lengths,
     _split_top_level,
     load_config,
@@ -649,7 +650,7 @@ def _resolve_directives_and_scan_root(
     # like `@source "../templates"` by computing the smallest lexical enclosing directory
     # (never widening via symlinks and never widening all the way to filesystem root).
     try:
-        base_dir = input_path.resolve(strict=False).parent
+        base_dir = _resolve_path_strict_loops(input_path).parent
     except (OSError, RuntimeError, ValueError) as exc:
         raise ConfigError(f"Failed to resolve path '{input_path}': {exc}") from exc
     parsed_targets: list[tuple[str, str, bool]] = []
@@ -731,11 +732,11 @@ def _ensure_distinct_output_paths(output_path: Path, target_map: Path | None) ->
     if target_map is None:
         return
     try:
-        resolved_out = output_path.resolve(strict=False)
+        resolved_out = _resolve_path_strict_loops(output_path)
     except (OSError, RuntimeError, ValueError) as exc:
         raise ConfigError(f"Failed to resolve path '{output_path}': {exc}") from exc
     try:
-        resolved_map = target_map.resolve(strict=False)
+        resolved_map = _resolve_path_strict_loops(target_map)
     except (OSError, RuntimeError, ValueError) as exc:
         raise ConfigError(f"Failed to resolve path '{target_map}': {exc}") from exc
     if resolved_out == resolved_map:
@@ -1118,7 +1119,7 @@ def _project_exclude_pattern(
     if len(glob_tail) > _MAX_PATTERN_LEN:
         raise ConfigError(f"Glob pattern exceeds maximum length ({_MAX_PATTERN_LEN}).")
     try:
-        resolved_prefix = (directive_root / static_prefix).resolve(strict=False)
+        resolved_prefix = _resolve_path_strict_loops(directive_root / static_prefix)
     except (OSError, RuntimeError, ValueError) as exc:
         raise ConfigError(f"Failed to resolve exclude path '{exc_pat}': {exc}") from exc
     if resolved_prefix.is_relative_to(caller_root) and (

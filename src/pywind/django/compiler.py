@@ -34,7 +34,12 @@ from pywind.compiler import (
     _validate_sourcemap_mode,
     _write_outputs,
 )
-from pywind.config import SourceMapMode, _validate_source_pattern, resolve_safe_path
+from pywind.config import (
+    SourceMapMode,
+    _resolve_path_strict_loops,
+    _validate_source_pattern,
+    resolve_safe_path,
+)
 from pywind.errors import CompileError, ConfigError, IntegrationError
 
 _WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:")
@@ -251,8 +256,8 @@ def _external_map_relative_path(cfg: DjangoPyWindSettings) -> str | None:
 def _ensure_non_overlapping_targets(css_target: Path, map_target: Path | None) -> None:
     if map_target is not None:
         try:
-            resolved_out = css_target.resolve(strict=False)
-            resolved_map = map_target.resolve(strict=False)
+            resolved_out = _resolve_path_strict_loops(css_target)
+            resolved_map = _resolve_path_strict_loops(map_target)
         except (OSError, RuntimeError, ValueError) as exc:
             raise ConfigError(f"Failed to resolve output path: {exc}") from exc
         if resolved_out in resolved_map.parents or resolved_map in resolved_out.parents:

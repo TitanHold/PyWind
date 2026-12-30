@@ -28,6 +28,7 @@ from pywind.watcher import (
     _install_signal_handlers,
     _make_watch_filter,
     _RawSourceSpec,
+    _SignalStopFlag,
     _WatchScope,
     watch_project,
 )
@@ -227,7 +228,7 @@ def test_preset_stop_and_signal_handlers_and_on_build_error(
     # Signal handler installs and restores on exception; preserves SIG_IGN.
     old_sigint = signal.getsignal(signal.SIGINT)
     old_sigterm = signal.getsignal(signal.SIGTERM)
-    local_stop = threading.Event()
+    local_stop = _SignalStopFlag()
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
     try:
 
@@ -638,7 +639,7 @@ def test_watcher_helper_edge_branches(tmp_path: Path, monkeypatch: pytest.Monkey
     ran = threading.Event()
 
     def _worker() -> None:
-        with _install_signal_handlers(threading.Event()):
+        with _install_signal_handlers(_SignalStopFlag()):
             ran.set()
 
     t = threading.Thread(target=_worker)
@@ -2130,3 +2131,133 @@ def test_watcher_invalid_cache_dir_ancestor_fails_fast(tmp_path: Path) -> None:
     for backend in ("poll", "auto", "watchfiles"):
         with pytest.raises(ConfigError, match="Cache directory path is not a directory"):
             watch_project(cfg, backend=backend, poll_interval=0.05)
+
+
+def test_signal_stop_flag_edge_cases_and_sigint_during_wait(tmp_path: Path) -> None:
+    # Edge cases on timeout values and prompt wakeup for both local and composite stop events.
+    flag = _SignalStopFlag()
+    assert flag.is_set() is False
+    assert flag.wait(0.0) is False
+    assert flag.wait(-1.0) is False
+    assert flag.wait(float("nan")) is False
+    assert flag.wait(0.01) is False
+
+    comp_no_ext = _CompositeStopEvent(flag, None)
+    assert comp_no_ext.is_set() is False
+    assert comp_no_ext.wait(0.01) is False
+
+    setter = threading.Timer(0.02, flag.set)
+    setter.start()
+    try:
+        start = time.monotonic()
+        assert flag.wait(2.0) is True
+        assert (time.monotonic() - start) < 0.5
+    finally:
+        setter.cancel()
+        setter.join(timeout=1.0)
+    assert flag.is_set() is True
+    assert flag.wait(0.0) is True
+    assert comp_no_ext.is_set() is True
+
+    # Composite with external event still wakes promptly on either signal flag or external event.
+    flag2 = _SignalStopFlag()
+    ext = threading.Event()
+    comp_ext = _CompositeStopEvent(flag2, ext)
+    assert comp_ext.wait(0.01) is False
+    sig_setter = threading.Timer(0.02, flag2.set)
+    sig_setter.start()
+    try:
+        start = time.monotonic()
+        assert comp_ext.wait(2.0) is True
+        assert (time.monotonic() - start) < 0.5
+    finally:
+        sig_setter.cancel()
+        sig_setter.join(timeout=1.0)
+
+    flag3 = _SignalStopFlag()
+    ext3 = threading.Event()
+    comp_ext3 = _CompositeStopEvent(flag3, ext3)
+    ext_setter = threading.Timer(0.02, ext3.set)
+    ext_setter.start()
+    try:
+        start = time.monotonic()
+        assert comp_ext3.wait(2.0) is True
+        assert (time.monotonic() - start) < 0.5
+    finally:
+        ext_setter.cancel()
+        ext_setter.join(timeout=1.0)
+
+    # Exact regression for the old threading.Event.set() inside SIGINT handler deadlock:
+    # rapid SIGINT arriving while wait(0) spins must never deadlock and must restore handler.
+    tight_code = (
+        "import signal, sys\n"
+        "from pywind.watcher import _SignalStopFlag, _install_signal_handlers\n"
+        "orig = signal.getsignal(signal.SIGINT)\n"
+        "flag = _SignalStopFlag()\n"
+        "with _install_signal_handlers(flag):\n"
+        "    sys.stdout.write('READY\\n')\n"
+        "    sys.stdout.flush()\n"
+        "    while not flag.wait(0):\n"
+        "        pass\n"
+        "assert flag.is_set()\n"
+        "assert signal.getsignal(signal.SIGINT) == orig\n"
+    )
+    for _ in range(10):
+        proc = subprocess.Popen(
+            [sys.executable, "-c", tight_code],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            assert proc.stdout is not None
+            assert proc.stdout.readline().strip() == "READY"
+            proc.send_signal(signal.SIGINT)
+            _out, err = proc.communicate(timeout=3.0)
+        except BaseException:
+            proc.kill()
+            proc.wait(timeout=1.0)
+            raise
+        assert proc.returncode == 0, err
+        assert "Traceback" not in err
+
+    # Real SIGINT wakes poll (and watchfiles, when installed) promptly even with large interval.
+    import importlib.util
+
+    cfg = _make_cfg(tmp_path, {"templates/a.html": '<div class="flex">a</div>\n'})
+    backends = ["poll"]
+    if importlib.util.find_spec("watchfiles") is not None:
+        backends.append("watchfiles")
+    for backend_name in backends:
+        watch_code = (
+            "import signal, sys; from pathlib import Path; "
+            "from pywind.config import PyWindConfig; "
+            "from pywind.watcher import watch_project; "
+            "orig = signal.getsignal(signal.SIGINT); "
+            f"root = Path({str(cfg.root)!r}); "
+            "cfg = PyWindConfig(root=root, input=root/'styles/input.css', "
+            "output=root/'static/app.css', sources=('templates/**/*.html',)); "
+            f"watch_project(cfg, poll_interval=30.0, backend={backend_name!r}, "
+            "on_build=lambda _r: (sys.stdout.write('READY\\n'), sys.stdout.flush())); "
+            "assert signal.getsignal(signal.SIGINT) == orig"
+        )
+        proc = subprocess.Popen(
+            [sys.executable, "-c", watch_code],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            assert proc.stdout is not None
+            assert proc.stdout.readline().strip() == "READY"
+            t0 = time.monotonic()
+            proc.send_signal(signal.SIGINT)
+            _out, err = proc.communicate(timeout=3.0)
+            elapsed = time.monotonic() - t0
+        except BaseException:
+            proc.kill()
+            proc.wait(timeout=1.0)
+            raise
+        assert proc.returncode == 0, f"{backend_name}: {err}"
+        assert elapsed < 1.5, f"{backend_name} took {elapsed:.2f}s to exit on SIGINT"
+        assert "Traceback" not in err

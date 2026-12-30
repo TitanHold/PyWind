@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import errno
 import os
 import re
 import tomllib
@@ -92,6 +93,30 @@ def _coerce_str_path(value: str | PathLike[str], *, label: str) -> str:
     return raw
 
 
+def _resolve_path_strict_loops(path: Path) -> Path:
+    """Resolve ``path`` like ``resolve(strict=False)``, but still fail on symlink loops.
+
+    On CPython 3.13+, ``Path.resolve(strict=False)`` returns unresolved symlink-loop
+    paths instead of raising, whereas ``strict=True`` raises ``OSError(errno.ELOOP)``
+    (and ``RuntimeError`` on CPython 3.11/3.12). Non-loop ``OSError`` failures fall
+    back to ``strict=False`` to preserve missing-path, dangling-symlink,
+    ``NotADirectoryError``, ``PermissionError``, and ``ENAMETOOLONG`` behavior, and a
+    trailing ``os.stat`` catches loops exposed after collapsing ``..`` segments.
+    """
+    try:
+        return path.resolve(strict=True)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise
+        resolved = path.resolve(strict=False)
+    try:
+        os.stat(resolved)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise
+    return resolved
+
+
 def resolve_safe_path(base: Path, target: str | PathLike[str]) -> Path:
     """Resolve ``target`` relative to ``base`` and reject escapes outside ``base``.
 
@@ -120,14 +145,14 @@ def resolve_safe_path(base: Path, target: str | PathLike[str]) -> Path:
             )
 
     try:
-        resolved_base = Path(raw_base).resolve(strict=False)
+        resolved_base = _resolve_path_strict_loops(Path(raw_base))
     except (OSError, RuntimeError, ValueError) as exc:
         raise ConfigError(f"Failed to resolve base path {raw_base!r}: {exc}") from exc
 
     candidate = Path(raw_target)
     joined = candidate if candidate.is_absolute() else resolved_base / candidate
     try:
-        resolved_target = joined.resolve(strict=False)
+        resolved_target = _resolve_path_strict_loops(joined)
     except (OSError, RuntimeError, ValueError) as exc:
         raise ConfigError(f"Failed to resolve path {raw_target!r}: {exc}") from exc
 
@@ -463,13 +488,13 @@ def load_config(
 ) -> PyWindConfig:
     """Load and validate ``[tool.pywind]`` from ``pyproject.toml``."""
     if root is None:
-        resolved_root = Path.cwd().resolve(strict=False)
+        resolved_root = _resolve_path_strict_loops(Path.cwd())
     else:
         raw_root = _coerce_str_path(root, label="root")
         if not raw_root or not raw_root.strip():
             raise ConfigError("Project root must not be empty.")
         try:
-            resolved_root = Path(raw_root).resolve(strict=False)
+            resolved_root = _resolve_path_strict_loops(Path(raw_root))
         except (OSError, RuntimeError, ValueError) as exc:
             raise ConfigError(f"Failed to resolve project root {raw_root!r}: {exc}") from exc
 
@@ -483,7 +508,7 @@ def load_config(
         if cfg_path.is_symlink() and not cfg_path.exists():
             raise ConfigError(f"Config symlink is broken or unreadable: {cfg_path}")
         try:
-            resolved_cfg = cfg_path.resolve(strict=False)
+            resolved_cfg = _resolve_path_strict_loops(cfg_path)
         except (OSError, RuntimeError, ValueError) as exc:
             raise ConfigError(f"Failed to resolve config path {cfg_path}: {exc}") from exc
         if not resolved_cfg.is_relative_to(resolved_root):
@@ -594,7 +619,7 @@ def _detect_pyproject_deps(root_path: Path) -> tuple[set[Framework], set[Framewo
     optional: set[Framework] = set()
     pyproj = root_path / "pyproject.toml"
     try:
-        if not pyproj.resolve(strict=False).is_relative_to(root_path) or not pyproj.is_file():
+        if not _resolve_path_strict_loops(pyproj).is_relative_to(root_path) or not pyproj.is_file():
             return primary, optional
         with pyproj.open("rb") as fh:
             data = tomllib.load(fh)
@@ -649,14 +674,14 @@ def _detect_requirements_deps(root_path: Path) -> set[Framework]:
     req_files = sorted(root_path.glob("requirements*.txt"))
     req_dir = root_path / "requirements"
     try:
-        if req_dir.resolve(strict=False).is_relative_to(root_path) and req_dir.is_dir():
+        if _resolve_path_strict_loops(req_dir).is_relative_to(root_path) and req_dir.is_dir():
             req_files.extend(sorted(req_dir.glob("*.txt")))
     except (OSError, RuntimeError, ValueError):
         pass
 
     for req_file in req_files:
         try:
-            if not req_file.resolve(strict=False).is_relative_to(root_path):
+            if not _resolve_path_strict_loops(req_file).is_relative_to(root_path):
                 continue
             if not req_file.is_file():
                 continue
@@ -680,7 +705,9 @@ def _has_manage_py(root_path: Path) -> bool:
     """Return ``True`` when a safe ``manage.py`` file exists at ``root_path``."""
     manage_py = root_path / "manage.py"
     try:
-        return manage_py.resolve(strict=False).is_relative_to(root_path) and manage_py.is_file()
+        return (
+            _resolve_path_strict_loops(manage_py).is_relative_to(root_path) and manage_py.is_file()
+        )
     except (OSError, RuntimeError, ValueError):
         return False
 
@@ -727,7 +754,7 @@ def _detect_ast_imports(root_path: Path) -> set[Framework]:
 
             fpath = Path(dirpath) / fname
             try:
-                if not fpath.resolve(strict=False).is_relative_to(root_path):
+                if not _resolve_path_strict_loops(fpath).is_relative_to(root_path):
                     continue
                 if not fpath.is_file():
                     continue
@@ -759,7 +786,7 @@ def detect_framework(root: str | PathLike[str]) -> Framework:
     """
     raw_root = _coerce_str_path(root, label="root")
     try:
-        root_path = Path(raw_root).resolve(strict=False)
+        root_path = _resolve_path_strict_loops(Path(raw_root))
     except (OSError, RuntimeError, ValueError):
         return "generic"
 

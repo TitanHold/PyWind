@@ -15,7 +15,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import FrameType, ModuleType
-from typing import Any, Literal, TypeAlias, cast
+from typing import Any, Literal, Protocol, TypeAlias, cast
 
 from pywind.cache import DEFAULT_CACHE_FILENAME, CandidateCache, compute_blake2b
 from pywind.compiler import (
@@ -205,12 +205,46 @@ def _spec_allows_dir(dir_segs: tuple[str, ...], spec: _RawSourceSpec) -> bool:
     return not any(seg in skip_dirs for seg in dir_segs[plen:])
 
 
+class _StopFlag(Protocol):
+    def is_set(self) -> bool: ...
+    def wait(self, timeout: float) -> bool: ...
+
+
+class _SignalStopFlag:
+    """Lock-free stop flag safe to mutate inside Python signal handlers."""
+
+    __slots__ = ("_flag",)
+
+    def __init__(self) -> None:
+        self._flag = False
+
+    def is_set(self) -> bool:
+        return self._flag
+
+    def set(self) -> None:
+        self._flag = True
+
+    def wait(self, timeout: float = 0.0) -> bool:
+        if self._flag:
+            return True
+        if not (timeout > 0.0):
+            return self._flag
+        deadline = time.monotonic() + timeout
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0.0:
+                return self._flag
+            time.sleep(min(_POLL_EVENT_SLICE_S, remaining))
+            if self._flag:
+                return True
+
+
 class _CompositeStopEvent:
-    """Combines an internal signal event with an optional caller-supplied stop event."""
+    """Combines an internal signal flag with an optional caller-supplied stop event."""
 
     __slots__ = ("_external", "_local")
 
-    def __init__(self, local_stop: threading.Event, external_stop: threading.Event | None) -> None:
+    def __init__(self, local_stop: _StopFlag, external_stop: threading.Event | None) -> None:
         self._local = local_stop
         self._external = external_stop
 
@@ -268,7 +302,7 @@ def _resolve_backend(
 
 
 @contextmanager
-def _install_signal_handlers(local_stop: threading.Event) -> Any:
+def _install_signal_handlers(local_stop: _SignalStopFlag) -> Any:
     if threading.current_thread() is not threading.main_thread():
         yield
         return
@@ -1431,7 +1465,7 @@ def watch_project(
         allow_css_parse_error=True,
     )
 
-    local_stop = threading.Event()
+    local_stop = _SignalStopFlag()
     stop = _CompositeStopEvent(local_stop, stop_event)
     with _install_signal_handlers(local_stop):
         if stop.is_set():
