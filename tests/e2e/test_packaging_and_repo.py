@@ -395,10 +395,12 @@ def test_readme_discloses_pypi_collision() -> None:
 
 
 @pytest.mark.tier1
-def test_readme_discloses_pywind_site_concept_showcase() -> None:
+def test_readme_discloses_pywind_site_js_playground() -> None:
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    lower = readme.lower()
     assert "TitanHold/pywind-site" in readme
-    assert "concept showcase" in readme.lower() or "illustrative" in readme.lower()
+    assert "simulates" in lower
+    assert "javascript" in lower
 
 
 @pytest.mark.packaging
