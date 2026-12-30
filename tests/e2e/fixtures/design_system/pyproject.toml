@@ -1,0 +1,9 @@
+[project]
+name = "e2e-design-system"
+version = "0.1.0"
+
+[tool.pywind]
+input = "styles/input.css"
+output = "static/dist/app.css"
+sources = ["templates/**/*.html", "src/**/*.py"]
+minify = true

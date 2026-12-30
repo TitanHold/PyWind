@@ -1,0 +1,10 @@
+@import "pywind";
+
+@theme {
+  --color-brand: #0b6680;
+  --font-display: "Inter", system-ui, sans-serif;
+  --radius-card: 0.875rem;
+}
+
+/* Auto-detected from pyproject.toml; optional override: */
+@source "../templates";

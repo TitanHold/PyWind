@@ -1,0 +1,495 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-and-typecheck:
+    name: Lint & typecheck (Python 3.12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: pyproject.toml
+
+      - name: Upgrade pip and install dev extras
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+
+      - name: Ruff lint
+        run: ruff check src tests benchmarks
+
+      - name: Ruff format check
+        run: ruff format --check src tests benchmarks
+
+      - name: Mypy strict check
+        run: mypy src/pywind
+
+  test:
+    name: Test (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: "pip"
+          cache-dependency-path: pyproject.toml
+
+      - name: Upgrade pip and install dev extras
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+
+      - name: Run pytest with coverage
+        run: python -m pytest --cov=pywind --cov-report=term-missing --cov-fail-under=90
+
+  build-and-smoke:
+    name: Build & zero-dependency smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: pyproject.toml
+
+      - name: Install build frontend and build wheel + sdist
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "build>=1.2"
+          python -m build
+
+      - name: Verify wheel/sdist artifacts and zero unconditional Requires-Dist
+        run: |
+          python - <<'EOF'
+          import email.parser
+          import pathlib
+          import re
+          import tarfile
+          import zipfile
+
+          dist = pathlib.Path("dist")
+          wheels = sorted(dist.glob("*-py3-none-any.whl"))
+          sdists = sorted(dist.glob("*.tar.gz"))
+          assert len(wheels) == 1, f"Expected 1 py3-none-any wheel, got {wheels}"
+          assert len(sdists) == 1, f"Expected 1 sdist tarball, got {sdists}"
+
+          # Zero-dependency quote-aware PEP 508 extra-only marker evaluator.
+          # Hatchling Core Metadata 2.4/2.5 emits single quotes: `; extra == 'all'`.
+          extra_clause_re = re.compile(
+              r"""^(?:extra\s*==\s*(['"])[A-Za-z0-9_.-]+\1|(['"])[A-Za-z0-9_.-]+\2\s*==\s*extra)$"""
+          )
+
+
+          def split_outside_quotes(text, sep):
+              parts = []
+              start = 0
+              in_quote = None
+              for idx, ch in enumerate(text):
+                  if in_quote is not None:
+                      if ch == in_quote:
+                          in_quote = None
+                  elif ch in ("'", '"'):
+                      in_quote = ch
+                  elif ch == sep:
+                      parts.append(text[start:idx])
+                      start = idx + 1
+              if in_quote is not None:
+                  return None
+              parts.append(text[start:])
+              return parts
+
+
+          def strip_outer_parens(expr):
+              s = expr.strip()
+              while s.startswith("(") and s.endswith(")"):
+                  depth = 0
+                  in_quote = None
+                  matches_end = False
+                  for idx, ch in enumerate(s):
+                      if in_quote is not None:
+                          if ch == in_quote:
+                              in_quote = None
+                      elif ch in ("'", '"'):
+                          in_quote = ch
+                      elif ch == "(":
+                          depth += 1
+                      elif ch == ")":
+                          depth -= 1
+                          if depth < 0:
+                              return None
+                          if depth == 0:
+                              matches_end = idx == len(s) - 1
+                              break
+                  if in_quote is not None or depth != 0:
+                      return None
+                  if not matches_end:
+                      break
+                  s = s[1:-1].strip()
+              return s
+
+
+          def split_top_level_keyword(expr, kw):
+              parts = []
+              start = 0
+              depth = 0
+              in_quote = None
+              i = 0
+              n = len(expr)
+              klen = len(kw)
+              while i < n:
+                  ch = expr[i]
+                  if in_quote is not None:
+                      if ch == in_quote:
+                          in_quote = None
+                      i += 1
+                      continue
+                  if ch in ("'", '"'):
+                      in_quote = ch
+                      i += 1
+                      continue
+                  if ch == "(":
+                      depth += 1
+                  elif ch == ")":
+                      depth -= 1
+                      if depth < 0:
+                          return None
+                  elif depth == 0 and expr.startswith(kw, i):
+                      left_ok = i == 0 or not (expr[i - 1].isalnum() or expr[i - 1] == "_")
+                      end = i + klen
+                      right_ok = end == n or not (expr[end].isalnum() or expr[end] == "_")
+                      if left_ok and right_ok:
+                          part = expr[start:i].strip()
+                          if not part:
+                              return None
+                          parts.append(part)
+                          start = end
+                          i = end
+                          continue
+                  i += 1
+              if in_quote is not None or depth != 0:
+                  return None
+              tail = expr[start:].strip()
+              if not tail:
+                  return None
+              parts.append(tail)
+              return parts
+
+
+          def is_extra_clause(expr):
+              raw = expr.strip()
+              s = strip_outer_parens(raw)
+              if not s:
+                  return False
+              if extra_clause_re.match(s):
+                  return True
+              return raw.startswith("(") and raw.endswith(")") and s != raw and is_extra_only_marker(s)
+
+
+          def is_extra_only_marker(expr):
+              s = strip_outer_parens(expr)
+              if not s:
+                  return False
+              or_parts = split_top_level_keyword(s, "or")
+              if or_parts is None:
+                  return False
+              if len(or_parts) >= 2:
+                  return all(is_extra_only_marker(part) for part in or_parts)
+              and_parts = split_top_level_keyword(s, "and")
+              if and_parts is None:
+                  return False
+              if len(and_parts) >= 2:
+                  return any(is_extra_clause(part) for part in and_parts)
+              return is_extra_clause(s)
+
+
+          def is_extra_only_requirement(req):
+              parts = split_outside_quotes(req, ";")
+              if parts is None or len(parts) != 2:
+                  return False
+              if not parts[0].strip() or not parts[1].strip():
+                  return False
+              return is_extra_only_marker(parts[1])
+
+
+          wheel = wheels[0]
+          with zipfile.ZipFile(wheel) as zf:
+              names = zf.namelist()
+              metadata_files = [n for n in names if n.endswith(".dist-info/METADATA")]
+              assert len(metadata_files) == 1, f"Unexpected METADATA entries: {metadata_files}"
+              assert any(n.endswith("pywind/py.typed") for n in names), "Missing py.typed in wheel"
+              assert any(n.endswith(".dist-info/licenses/LICENSE") for n in names), (
+                  "Missing PEP 639 LICENSE in wheel"
+              )
+
+              raw = zf.read(metadata_files[0]).decode("utf-8")
+              msg = email.parser.Parser().parsestr(raw)
+              assert msg["Name"] == "pywind-css", msg["Name"]
+              assert msg["Version"] == "0.1.0", msg["Version"]
+              assert msg["Requires-Python"] == ">=3.11", msg["Requires-Python"]
+              assert msg["License-Expression"] == "MIT", msg["License-Expression"]
+              assert msg.get_all("License-File") == ["LICENSE"], msg.get_all("License-File")
+
+              extras = set(msg.get_all("Provides-Extra") or [])
+              expected_extras = {"all", "asgi", "dev", "django", "fasthtml", "flask", "watch"}
+              assert extras == expected_extras, f"Unexpected extras: {extras}"
+
+              requires = msg.get_all("Requires-Dist") or []
+              unconditional = [r for r in requires if not is_extra_only_requirement(r)]
+              assert not unconditional, f"Unexpected unconditional Requires-Dist: {unconditional}"
+              ep_files = [n for n in names if n.endswith(".dist-info/entry_points.txt")]
+              assert len(ep_files) == 1, f"Unexpected entry_points.txt entries: {ep_files}"
+              import configparser
+
+              ep_cfg = configparser.ConfigParser()
+              ep_cfg.read_string(zf.read(ep_files[0]).decode("utf-8"))
+              assert ep_cfg.get("console_scripts", "pywind") == "pywind.cli:main", ep_cfg.items(
+                  "console_scripts"
+              )
+              assert ep_cfg.get("flask.commands", "pywind") == "pywind.flask:pywind_cli", (
+                  ep_cfg.items("flask.commands")
+              )
+              print(f"OK {wheel.name}: 0 unconditional Requires-Dist ({len(requires)} extra-scoped)")
+
+          sdist = sdists[0]
+          prefix = sdist.name.removesuffix(".tar.gz")
+          forbidden_parts = {
+              "__pycache__",
+              ".pytest_cache",
+              ".mypy_cache",
+              ".ruff_cache",
+              ".coverage",
+              ".agents",
+              ".git",
+              ".venv",
+              ".sesskey",
+              "dist",
+              "build",
+              "node_modules",
+          }
+          with tarfile.open(sdist, "r:gz") as tf:
+              members = set(tf.getnames())
+              for required in (
+                  f"{prefix}/pyproject.toml",
+                  f"{prefix}/LICENSE",
+                  f"{prefix}/.mailmap",
+                  f"{prefix}/benchmarks/bench_incremental.py",
+                  f"{prefix}/src/pywind/py.typed",
+              ):
+                  assert required in members, f"Missing {required} in sdist"
+              leaked = sorted(
+                  m
+                  for m in members
+                  if any(
+                      part in forbidden_parts or part.startswith(".coverage.")
+                      for part in m.split("/")
+                  )
+              )
+              assert not leaked, f"Leaked forbidden artifacts into sdist: {leaked}"
+              print(f"OK {sdist.name}: {len(members)} members")
+          EOF
+
+      - name: Smoke-test wheel in clean isolated venv (--no-deps)
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          wheels=(dist/*-py3-none-any.whl)
+          [[ ${#wheels[@]} -eq 1 ]] || { echo "Expected 1 wheel, got: ${wheels[*]}" >&2; exit 1; }
+          WHEEL="$(pwd)/${wheels[0]}"
+          SMOKE_VENV="$RUNNER_TEMP/smoke-venv"
+          python -m venv "$SMOKE_VENV"
+          "$SMOKE_VENV/bin/python" -m pip install --no-deps "$WHEEL"
+          "$SMOKE_VENV/bin/python" -I - <<'EOF'
+          import importlib.metadata
+          import pathlib
+          import re
+          import sys
+          import pywind
+
+          assert pywind.__version__ == "0.1.0", pywind.__version__
+          assert importlib.metadata.version("pywind-css") == "0.1.0"
+          assert pathlib.Path(pywind.__file__).resolve().is_relative_to(
+              pathlib.Path(sys.prefix).resolve()
+          ), f"pywind imported from outside smoke venv: {pywind.__file__}"
+
+          extra_clause_re = re.compile(
+              r"""^(?:extra\s*==\s*(['"])[A-Za-z0-9_.-]+\1|(['"])[A-Za-z0-9_.-]+\2\s*==\s*extra)$"""
+          )
+
+
+          def split_outside_quotes(text, sep):
+              parts = []
+              start = 0
+              in_quote = None
+              for idx, ch in enumerate(text):
+                  if in_quote is not None:
+                      if ch == in_quote:
+                          in_quote = None
+                  elif ch in ("'", '"'):
+                      in_quote = ch
+                  elif ch == sep:
+                      parts.append(text[start:idx])
+                      start = idx + 1
+              if in_quote is not None:
+                  return None
+              parts.append(text[start:])
+              return parts
+
+
+          def strip_outer_parens(expr):
+              s = expr.strip()
+              while s.startswith("(") and s.endswith(")"):
+                  depth = 0
+                  in_quote = None
+                  matches_end = False
+                  for idx, ch in enumerate(s):
+                      if in_quote is not None:
+                          if ch == in_quote:
+                              in_quote = None
+                      elif ch in ("'", '"'):
+                          in_quote = ch
+                      elif ch == "(":
+                          depth += 1
+                      elif ch == ")":
+                          depth -= 1
+                          if depth < 0:
+                              return None
+                          if depth == 0:
+                              matches_end = idx == len(s) - 1
+                              break
+                  if in_quote is not None or depth != 0:
+                      return None
+                  if not matches_end:
+                      break
+                  s = s[1:-1].strip()
+              return s
+
+
+          def split_top_level_keyword(expr, kw):
+              parts = []
+              start = 0
+              depth = 0
+              in_quote = None
+              i = 0
+              n = len(expr)
+              klen = len(kw)
+              while i < n:
+                  ch = expr[i]
+                  if in_quote is not None:
+                      if ch == in_quote:
+                          in_quote = None
+                      i += 1
+                      continue
+                  if ch in ("'", '"'):
+                      in_quote = ch
+                      i += 1
+                      continue
+                  if ch == "(":
+                      depth += 1
+                  elif ch == ")":
+                      depth -= 1
+                      if depth < 0:
+                          return None
+                  elif depth == 0 and expr.startswith(kw, i):
+                      left_ok = i == 0 or not (expr[i - 1].isalnum() or expr[i - 1] == "_")
+                      end = i + klen
+                      right_ok = end == n or not (expr[end].isalnum() or expr[end] == "_")
+                      if left_ok and right_ok:
+                          part = expr[start:i].strip()
+                          if not part:
+                              return None
+                          parts.append(part)
+                          start = end
+                          i = end
+                          continue
+                  i += 1
+              if in_quote is not None or depth != 0:
+                  return None
+              tail = expr[start:].strip()
+              if not tail:
+                  return None
+              parts.append(tail)
+              return parts
+
+
+          def is_extra_clause(expr):
+              raw = expr.strip()
+              s = strip_outer_parens(raw)
+              if not s:
+                  return False
+              if extra_clause_re.match(s):
+                  return True
+              return raw.startswith("(") and raw.endswith(")") and s != raw and is_extra_only_marker(s)
+
+
+          def is_extra_only_marker(expr):
+              s = strip_outer_parens(expr)
+              if not s:
+                  return False
+              or_parts = split_top_level_keyword(s, "or")
+              if or_parts is None:
+                  return False
+              if len(or_parts) >= 2:
+                  return all(is_extra_only_marker(part) for part in or_parts)
+              and_parts = split_top_level_keyword(s, "and")
+              if and_parts is None:
+                  return False
+              if len(and_parts) >= 2:
+                  return any(is_extra_clause(part) for part in and_parts)
+              return is_extra_clause(s)
+
+
+          def is_extra_only_requirement(req):
+              parts = split_outside_quotes(req, ";")
+              if parts is None or len(parts) != 2:
+                  return False
+              if not parts[0].strip() or not parts[1].strip():
+                  return False
+              return is_extra_only_marker(parts[1])
+
+
+          reqs = importlib.metadata.requires("pywind-css") or []
+          unconditional = [r for r in reqs if not is_extra_only_requirement(r)]
+          assert not unconditional, f"Unconditional runtime deps found: {unconditional}"
+          print(f"Smoke OK: pywind {pywind.__version__} from {pywind.__file__}")
+          EOF
+          "$SMOKE_VENV/bin/pywind" --help

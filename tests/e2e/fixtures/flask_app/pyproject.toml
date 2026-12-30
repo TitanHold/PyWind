@@ -1,0 +1,10 @@
+[project]
+name = "e2e-flask-app"
+version = "0.1.0"
+dependencies = ["flask>=3.0"]
+
+[tool.pywind]
+input = "styles/input.css"
+output = "static/app.css"
+sources = ["templates/**/*.html"]
+minify = false

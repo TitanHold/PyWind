@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="{{ url_for('pywind', filename='app.css') }}">
+  <title>Status</title>
+</head>
+<body class="bg-slate-50 p-6">
+  <span class="{{ tw_merge('p-2 p-4', extra) }}">{{ 'OK' if ok else 'DOWN' }}</span>
+</body>
+</html>

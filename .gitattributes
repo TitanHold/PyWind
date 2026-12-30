@@ -1,0 +1,34 @@
+# Normalize text files to LF for deterministic cross-platform builds and diffs.
+* text=auto eol=lf
+
+# Explicit LF rules for source, templates, config, docs, and packaging metadata.
+*.py text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.jinja text eol=lf
+*.j2 text eol=lf
+*.toml text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+*.json text eol=lf
+*.typed text eol=lf
+*.svg text eol=lf
+
+# Binary assets & archives
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.whl binary
+*.tar binary
+*.gz binary
+*.tgz binary
+*.bz2 binary
+*.xz binary
+*.zip binary

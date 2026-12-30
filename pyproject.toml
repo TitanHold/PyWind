@@ -1,0 +1,134 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+# PyPI `pywind` is taken (2017 renewable energy package v1.2.0); import package and CLI remain `pywind`.
+name = "pywind-css"
+version = "0.1.0"
+description = "Pure-Python rewrite of Tailwind CSS v4 with zero runtime dependencies."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+authors = [{ name = "TitanHold" }]
+keywords = [
+    "css",
+    "tailwind",
+    "tailwindcss",
+    "utility-css",
+    "fastapi",
+    "django",
+    "flask",
+    "fasthtml",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Environment :: Web Environment",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Internet :: WWW/HTTP",
+    "Topic :: Software Development :: Build Tools",
+    "Typing :: Typed",
+]
+dependencies = []
+
+[project.optional-dependencies]
+watch = ["watchfiles>=1.0"]
+asgi = ["starlette>=0.40"]
+django = ["django>=4.2"]
+flask = ["flask>=3.0"]
+fasthtml = ["python-fasthtml>=0.15"]
+dev = [
+    "build>=1.2",
+    "httpx>=0.27",
+    "jinja2>=3.1",
+    "mypy>=1.15",
+    "pytest>=8.3",
+    "pytest-cov>=6.0",
+    "ruff>=0.9",
+]
+all = ["pywind-css[watch,asgi,django,flask,fasthtml]"]
+
+[project.scripts]
+pywind = "pywind.cli:main"
+
+[project.entry-points."flask.commands"]
+pywind = "pywind.flask:pywind_cli"
+
+[project.urls]
+Homepage = "https://github.com/TitanHold/PyWind"
+Repository = "https://github.com/TitanHold/PyWind"
+Issues = "https://github.com/TitanHold/PyWind/issues"
+Changelog = "https://github.com/TitanHold/PyWind/blob/main/CHANGELOG.md"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pywind"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "src/",
+    "tests/",
+    "benchmarks/",
+    "pyproject.toml",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
+    ".gitattributes",
+    ".mailmap",
+]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+src = ["src", "tests", "benchmarks"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF", "S", "PT", "PERF"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S603", "S607"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+mypy_path = "src"
+packages = ["pywind"]
+
+[[tool.mypy.overrides]]
+module = [
+    "django.*",
+    "flask.*",
+    "click.*",
+    "fasthtml.*",
+    "watchfiles.*",
+    "starlette.*",
+    "whitenoise.*",
+]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["-ra", "--strict-markers", "--strict-config", "--import-mode=importlib"]
+xfail_strict = true
+
+[tool.coverage.run]
+source = ["pywind"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+fail_under = 90
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "if __name__ == .__main__.:",
+    '@(abc\.)?abstractmethod',
+    "raise NotImplementedError",
+]

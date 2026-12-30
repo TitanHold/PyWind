@@ -1,0 +1,64 @@
+# Byte-compiled / optimized / C extension files
+__pycache__/
+*.py[codz]
+*$py.class
+*.so
+
+# Virtual environments & local env files
+.venv/
+venv/
+env/
+ENV/
+.env
+.envrc
+.sesskey
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+*.egg
+.eggs/
+wheels/
+sdist/
+MANIFEST
+pip-log.txt
+pip-delete-this-directory.txt
+.pypirc
+
+# PyWind incremental cache
+.pywind_cache/
+
+# Test & coverage reports
+htmlcov/
+.tox/
+.nox/
+.coverage
+.coverage.*
+coverage.xml
+nosetests.xml
+*.cover
+*.py.cover
+.hypothesis/
+.pytest_cache/
+.cache/
+
+# Type checkers & linters
+.mypy_cache/
+.dmypy.json
+dmypy.json
+.ruff_cache/
+.pyright/
+
+# Node.js (e.g., optional local differential tests)
+node_modules/
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
