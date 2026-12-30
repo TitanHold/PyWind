@@ -1,5 +1,6 @@
 # PyWind (`pywind-css`)
 
+[![PyPI](https://img.shields.io/pypi/v/pywind-css.svg)](https://pypi.org/project/pywind-css/)
 [![CI](https://github.com/TitanHold/PyWind/actions/workflows/ci.yml/badge.svg)](https://github.com/TitanHold/PyWind/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](pyproject.toml)
@@ -8,16 +9,16 @@
 
 A pure-Python rewrite of Tailwind CSS v4 with zero runtime dependencies (Python 3.11+ standard library only).
 
-> [!WARNING]
-> **Status: `Development Status :: 3 - Alpha` (`0.1.0`, not yet published on PyPI).**  
+> [!NOTE]
+> **Status: `Development Status :: 3 - Alpha` — published on PyPI as [`pywind-css` `0.1.0`](https://pypi.org/project/pywind-css/0.1.0/).**  
 > The three-pass CSS compiler (`pywind.scanner`, `pywind.cache`, `pywind.css_parser`, `pywind.tokens`, `pywind.preflight`, `pywind.theme`, `pywind.properties`, `pywind.variants`, `pywind.utilities`, `pywind.resolver`, `pywind.emitter`, `pywind.compiler`), `tw_merge()` / `tw()` (`pywind.merge`), CLI/watcher/doctor (`pywind.cli`, `pywind.watcher`, `pywind.doctor` with registered `pywind` and `flask.commands` entry points), and all five framework integrations (`pywind.asgi`, `pywind.wsgi`, `pywind.django`, `pywind.flask`, `pywind.fasthtml`) are implemented and verified against live `tailwindcss@4.3.5` and `tailwind-merge@3.7.3` differential tests.
 
 > [!IMPORTANT]
 > **PyPI Package Name Notice (`pywind-css` vs `pywind`):**  
 > The distribution name **`pywind`** on PyPI has been occupied since October 2017 by an unrelated UK renewable energy library (`1.2.0`, [zathras777/pywind](https://github.com/zathras777/pywind)). Do **not** run `pip install pywind` expecting this project.  
-> This package is configured to publish as **`pywind-css`** (not yet published to PyPI during Alpha development). Once installed, both the Python import name (`import pywind`) and the CLI command (`pywind`) remain unchanged.
+> Always install **`pywind-css`** (`pip install pywind-css`). Once installed, both the Python import name (`import pywind`) and the CLI command (`pywind`) remain unchanged.
 
-For an interactive UI preview, see the companion landing page repository at **[TitanHold/pywind-site](https://github.com/TitanHold/pywind-site)** (its in-browser playground simulates a subset of utility rules client-side in JavaScript).
+For full guides, see the **[PyWind Wiki](https://github.com/TitanHold/PyWind/wiki)**. For an interactive UI preview, see the companion landing page repository at **[TitanHold/pywind-site](https://github.com/TitanHold/pywind-site)** (its in-browser playground simulates a subset of utility rules client-side in JavaScript).
 
 ---
 
@@ -25,7 +26,7 @@ For an interactive UI preview, see the companion landing page repository at **[T
 
 | Property | Value |
 |---|---|
-| Distribution name | `pywind-css` *(not yet published on PyPI; install from Git SHA-256 clone)* |
+| Distribution name | [`pywind-css`](https://pypi.org/project/pywind-css/0.1.0/) (`0.1.0` on PyPI, PEP 740 provenance attested) |
 | Import package / CLI | `pywind` |
 | Python support | `>=3.11` *(CI target: 3.11, 3.12, 3.13)* |
 | Wheel format | Universal pure-Python `py3-none-any` |
@@ -35,9 +36,21 @@ For an interactive UI preview, see the companion landing page repository at **[T
 
 **Trade-off honesty:** PyWind removes Node.js and native binary downloads for Python web apps and supports incremental `mtime + size + blake2b` caching. For very large 10,000+ file monorepos or cold CI builds with no cache, Tailwind's native Rust Oxide engine will generally remain faster on raw cold throughput.
 
-## Installation (Development / Source)
+## Installation
 
-Because `pywind-css` is in Alpha and not yet published on PyPI, install directly from a fresh Git SHA-256 clone:
+Install **`pywind-css`** from PyPI (do **not** install `pywind`):
+
+```bash
+pip install pywind-css
+# or:
+uv add pywind-css
+# or:
+poetry add pywind-css
+```
+
+### Development / Source Install
+
+From a fresh Git SHA-256 clone (Git >= 2.41):
 
 ```bash
 git clone https://github.com/TitanHold/PyWind.git
@@ -380,8 +393,8 @@ Target scope for `0.1.0` aims for Tailwind CSS v4.3.5 + `tailwind-merge` v3.7.3 
 | **M6** | CLI (`init`, `build`, `watch`, `doctor`) & file watcher | **Implemented** |
 | **M7** | Framework integrations (`asgi`, `wsgi`, `django`, `flask`, `fasthtml`), integration test suite, benchmark harness & Alpha docs | **Implemented** |
 | **M8a** | Entry-point wiring, E2E/hardening fixes, differential parity suite vs `tailwindcss@4.3.5` & `tailwind-merge@3.7.3`, measured benchmarks & wheel/sdist smoke | **Implemented** |
-| **M8c / M8d** | Python 3.11/3.13 CI compatibility, lock-free `SIGINT`/`SIGTERM` watcher shutdown, push to `TitanHold/PyWind` (`main`, SHA-256), and live GitHub Actions **CI** (`52707461334`) + **CodeQL** (`52707461236`) verification (7/7 `success`) | **Verified (`1b9e2be`)** |
-| **PyPI Publish** | Initial PyPI release of `pywind-css` | Planned |
+| **M8c / M8d** | Python 3.11/3.13 CI compatibility, lock-free `SIGINT`/`SIGTERM` watcher shutdown, push to `TitanHold/PyWind` (`main`, SHA-256), `release.yml` Trusted Publishing, and live GitHub Actions **CI** (`52807535597`) + **CodeQL** (`52807535491`) green | **Verified (`bf311a5`)** |
+| **PyPI Publish** | Initial PyPI release of [`pywind-css` `0.1.0`](https://pypi.org/project/pywind-css/0.1.0/) (`release.yml` `52809265202`, PEP 740 attestations) & GitHub Release [`v0.1.0`](https://github.com/TitanHold/PyWind/releases/tag/v0.1.0) | **Published (`v0.1.0`)** |
 
 Planned **post-`0.1.0` (v1.0)** extensions: incremental CSS variable pruning and HTMX transition-state plugin hooks.
 
