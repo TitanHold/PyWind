@@ -398,6 +398,18 @@ Target scope for `0.1.0` aims for Tailwind CSS v4.3.5 + `tailwind-merge` v3.7.3 
 
 Planned **post-`0.1.0` (v1.0)** extensions: incremental CSS variable pruning and HTMX transition-state plugin hooks.
 
+---
+
+## Python & CI Quality Standards
+
+`PyWind` serves as the TitanHold organization's reference Python quality baseline (configured in [`pyproject.toml`](pyproject.toml) and enforced in [`.github/workflows/ci.yml`](.github/workflows/ci.yml)):
+
+- **Linting & formatting (`ruff`):** `ruff check src tests benchmarks` and `ruff format --check src tests benchmarks` with rule sets `E`, `F`, `I`, `UP`, `B`, `SIM`, `RUF`, `S` (Bandit security rules), `PT`, and `PERF` targeting `py311`.
+- **Strict static typing (`mypy --strict`):** `mypy src/pywind` with `strict = true` and shipped PEP 561 `py.typed` marker.
+- **Strict testing & coverage (`pytest`):** `pytest --strict-markers --strict-config --import-mode=importlib` (`xfail_strict = true`) across Python 3.11, 3.12, and 3.13 with branch coverage (`branch = true`) gated at `>= 90%` (`--cov-fail-under=90`), plus live differential parity suites against Tailwind CSS v4 and `tailwind-merge`.
+- **Packaging & zero-dependency smoke checks:** Build universal `py3-none-any` wheel and sdist artifacts (`python -m build`), verify zero unconditional `Requires-Dist` entries, inspect sdist hygiene (no cache/build leakage), and smoke-test the wheel inside an isolated `--no-deps` venv (`python -I`).
+- **Supply-chain, property testing & workflow hardening standards:** Maintain deterministic lockfiles (`uv.lock` with `uv sync --frozen` / `uv run --offline`) and `pip-audit` checks for optional/dev dependency trees, expand `hypothesis` property-based tests for CSS parser and class-merge invariants, and audit `.github/workflows/*.yml` with `zizmor` alongside full SHA-pinned actions and CodeQL (`python` + `actions`).
+
 ## Contributing, Security & License
 
 - **Contributing:** See [CONTRIBUTING.md](CONTRIBUTING.md) (note: Git >= 2.41 required for SHA-256 clones).
