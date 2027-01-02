@@ -493,3 +493,50 @@ jobs:
           print(f"Smoke OK: pywind {pywind.__version__} from {pywind.__file__}")
           EOF
           "$SMOKE_VENV/bin/pywind" --help
+
+  pip-audit:
+    name: Dependency vulnerability audit (pip-audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: pyproject.toml
+
+      - name: Install dev extras and pip-audit
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --no-cache-dir "pip-audit>=2.9,<3" -e ".[dev,all]"
+
+      - name: Run pip-audit on installed third-party packages
+        run: python -m pip_audit --skip-editable
+
+  zizmor:
+    name: GitHub Actions Security Audit (zizmor)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run zizmor
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          advanced-security: false
+          annotations: true
+          online-audits: false
+          strict-collection: true
